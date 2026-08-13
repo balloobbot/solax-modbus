@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, ClassVar
 from modbus_connection import WordOrder
 
 from .catalog import Register, Variant
-from .device import SolaxDevice, UnknownDeviceError, read_serial
+from .device import ABSENT_ERRORS, SolaxDevice, UnknownDeviceError, read_serial
 from .registers._models import MODELS, identify
 from .registers.inverter import MATCH_GROUPS, REGISTERS, InverterType
 
@@ -62,11 +62,13 @@ class SolaxInverter(SolaxDevice):
             raise UnknownDeviceError(f"unrecognised SolaX serial number {serial!r}")
         spec, model = found
 
+        # A transient failure must not settle version 0, which would pick the
+        # legacy declarations for the life of the device.
         version = 0
         try:
             words = await self._unit.read_holding_registers(PROTOCOL_VERSION_REGISTER, 1)
-        except Exception:  # noqa: BLE001 - older maps do not serve this register
-            _LOGGER.debug("Protocol version register unavailable", exc_info=True)
+        except ABSENT_ERRORS:  # older maps do not serve this register
+            _LOGGER.debug("No protocol version register")
         else:
             if 0 < words[0] < 1000:
                 version = words[0]

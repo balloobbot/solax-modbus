@@ -15,7 +15,7 @@ from typing import ClassVar
 from modbus_connection import WordOrder
 
 from .catalog import Register, Variant
-from .device import SolaxDevice, UnknownDeviceError, read_serial
+from .device import ABSENT_ERRORS, SolaxDevice, UnknownDeviceError, read_serial
 from .registers.ev_charger import MATCH_GROUPS, REGISTERS, ChargerType
 
 _LOGGER = logging.getLogger(__name__)
@@ -95,10 +95,12 @@ class SolaxEvCharger(SolaxDevice):
         raise UnknownDeviceError(f"unrecognised SolaX EV charger serial {serial!r}")
 
     async def _async_firmware(self) -> float:
+        # 0.0 means Gen1 registers, so only a refusal may settle it — a timeout
+        # here would otherwise map a Gen2-firmware charger wrongly for good.
         try:
             words = await self._unit.read_input_registers(FIRMWARE_REGISTER, 1)
-        except Exception:  # noqa: BLE001 - absent on some units
-            _LOGGER.debug("EV charger firmware register unavailable", exc_info=True)
+        except ABSENT_ERRORS:  # absent on some units
+            _LOGGER.debug("No EV charger firmware register")
             return 0.0
         return words[0] / 100.0
 
@@ -110,8 +112,8 @@ class SolaxEvCharger(SolaxDevice):
         """
         try:
             words = await self._unit.read_input_registers(CHARGER_TYPE_REGISTER, 1)
-        except Exception:  # noqa: BLE001 - absent on some units
-            _LOGGER.debug("EV charger type register unavailable", exc_info=True)
+        except ABSENT_ERRORS:  # absent on some units
+            _LOGGER.debug("No EV charger type register")
             return ChargerType(0)
         value = words[0]
         if (spec & ChargerType.GEN1 and value == 1) or (spec & ChargerType.GEN2 and value == 2):

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from datetime import time
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from modbus_connection import WordOrder
+from modbus_connection import IllegalDataAddressError, IllegalFunctionError, WordOrder
 from modbus_connection.decode import decode_string
 from modbus_connection.model import ManualComponent, RegisterSpace
 
@@ -25,6 +25,13 @@ if TYPE_CHECKING:
     from modbus_connection import ModbusUnit
 
 _LOGGER = logging.getLogger(__name__)
+
+ABSENT_ERRORS = (IllegalDataAddressError, IllegalFunctionError)
+"""How a device answers for a register it does not serve at all.
+
+Anything else — a timeout, a busy device, a dropped link — is transient, and must
+never settle an optional read as permanently absent.
+"""
 
 
 class UnknownDeviceError(Exception):
@@ -282,13 +289,17 @@ def _by_key(registers: Sequence[Register], what: str) -> dict[str, Register]:
 async def read_serial(
     unit: ModbusUnit, address: int, count: int = 7, *, space: RegisterSpace = "holding"
 ) -> str:
-    """Read an ASCII serial number, returning "" if the device refuses it."""
+    """Read an ASCII serial number, returning "" if the device does not serve it.
+
+    Only a refusal means "not here"; a transient failure propagates, so a
+    timeout never gets mistaken for a device without a serial number.
+    """
     try:
         if space == "input":
             words = await unit.read_input_registers(address, count)
         else:
             words = await unit.read_holding_registers(address, count)
-    except Exception:  # noqa: BLE001 - a missing serial register is expected
-        _LOGGER.debug("Serial number read at 0x%x failed", address, exc_info=True)
+    except ABSENT_ERRORS:
+        _LOGGER.debug("No serial number register at 0x%x", address)
         return ""
     return decode_string(words).strip("\x00")
