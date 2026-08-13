@@ -7,13 +7,15 @@ from typing import TYPE_CHECKING, ClassVar
 from modbus_connection import WordOrder
 
 from .catalog import Register, Variant
-from .device import SolaxDevice, UnknownDeviceError, read_serial
+from .device import IdentityRead, SolaxDevice, UnknownDeviceError, read_serial
 from .registers.mega_forth import MATCH_GROUPS, REGISTERS, MegaForthType
 
 if TYPE_CHECKING:
     from modbus_connection import ModbusUnit
 
 SERIAL_ADDRESS = 0x32
+SERIAL_WORDS = 8
+"""This map keeps its serial number in the input space, and one word longer."""
 
 _MAX_G2 = MegaForthType.MAX | MegaForthType.GEN2
 
@@ -47,6 +49,7 @@ class SolaxMegaForth(SolaxDevice):
     match_groups: ClassVar[tuple[int, ...]] = MATCH_GROUPS
     word_order: ClassVar[WordOrder] = "big"
     block_size: ClassVar[int] = 100
+    identity_reads: ClassVar[tuple[IdentityRead, ...]] = (("input", SERIAL_ADDRESS, SERIAL_WORDS),)
 
     def __init__(
         self,
@@ -61,7 +64,7 @@ class SolaxMegaForth(SolaxDevice):
 
     async def async_identify(self) -> Variant:
         """Read the serial number from the input registers and match a model."""
-        serial = await read_serial(self._unit, SERIAL_ADDRESS, 8, space="input")
+        serial = await read_serial(self._unit, SERIAL_ADDRESS, SERIAL_WORDS, space="input")
         for prefix, spec, model in MODELS:
             if serial.startswith(prefix):
                 return Variant(spec=int(spec | self._options), model=model, serial=serial)

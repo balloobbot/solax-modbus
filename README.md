@@ -87,6 +87,19 @@ Identification is the exception: without a serial number there is no read plan,
 so a failed setup raises and leaves the device un-set-up, and the next
 `async_update()` identifies it again.
 
+### Diagnostics
+
+`async_read_raw()` reads the device fresh and returns every register undecoded,
+`{space: {address: value}}`, for an issue report. It covers the identification
+reads as well as the blocks, so a device that came out unrecognised still dumps
+the serial and protocol registers it was judged on — which is why it also works
+before setup, and then returns only those:
+
+```python
+raw = await inverter.async_read_raw()
+print(raw["holding"][0x82])  # the protocol version it reported
+```
+
 ## How the model works
 
 A SolaX device is not one register layout. The same key sits at a different

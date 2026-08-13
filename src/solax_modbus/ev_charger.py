@@ -15,7 +15,14 @@ from typing import ClassVar
 from modbus_connection import WordOrder
 
 from .catalog import Register, Variant
-from .device import ABSENT_ERRORS, SolaxDevice, UnknownDeviceError, read_serial
+from .device import (
+    ABSENT_ERRORS,
+    SERIAL_WORDS,
+    IdentityRead,
+    SolaxDevice,
+    UnknownDeviceError,
+    read_serial,
+)
 from .registers.ev_charger import MATCH_GROUPS, REGISTERS, ChargerType
 
 _LOGGER = logging.getLogger(__name__)
@@ -66,6 +73,11 @@ class SolaxEvCharger(SolaxDevice):
     match_groups: ClassVar[tuple[int, ...]] = MATCH_GROUPS
     word_order: ClassVar[WordOrder] = "little"
     block_size: ClassVar[int] = 32
+    identity_reads: ClassVar[tuple[IdentityRead, ...]] = (
+        ("holding", SERIAL_ADDRESS, SERIAL_WORDS),
+        ("input", FIRMWARE_REGISTER, 1),
+        ("input", CHARGER_TYPE_REGISTER, 1),
+    )
 
     async def async_identify(self) -> Variant:
         """Match the serial number, then check the generation and OCPP mode."""

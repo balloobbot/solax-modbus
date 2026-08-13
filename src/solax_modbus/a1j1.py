@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, ClassVar
 from modbus_connection import WordOrder
 
 from .catalog import Register, Variant
-from .device import SolaxDevice, UnknownDeviceError, read_serial
+from .device import SERIAL_WORDS, IdentityRead, SolaxDevice, UnknownDeviceError, read_serial
 from .registers.a1j1 import MATCH_GROUPS, REGISTERS, A1J1Type
 
 if TYPE_CHECKING:
@@ -37,6 +37,9 @@ class SolaxA1J1(SolaxDevice):
     match_groups: ClassVar[tuple[int, ...]] = MATCH_GROUPS
     word_order: ClassVar[WordOrder] = "little"
     block_size: ClassVar[int] = 100
+    identity_reads: ClassVar[tuple[IdentityRead, ...]] = tuple(
+        ("holding", address, SERIAL_WORDS) for address in SERIAL_ADDRESSES
+    )
 
     def __init__(
         self,

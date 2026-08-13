@@ -39,6 +39,12 @@ Anything else — a timeout, a busy device, a dropped link — is transient, and
 never settle an optional read as permanently absent.
 """
 
+SERIAL_WORDS = 7
+"""How many registers a serial number occupies on most SolaX maps."""
+
+type IdentityRead = tuple[RegisterSpace, int, int]
+"""One read identification makes: space, start address, word count."""
+
 
 class UnknownDeviceError(Exception):
     """The device's serial number matches no known SolaX variant."""
@@ -116,6 +122,9 @@ class SolaxDevice:
     word_order: ClassVar[WordOrder] = "little"
     block_size: ClassVar[int] = 100
     manufacturer: ClassVar[str] = "SolaX Power"
+
+    identity_reads: ClassVar[tuple[IdentityRead, ...]] = ()
+    """What ``async_identify`` reads. Static, so no poll ever asks for it again."""
 
     def __init__(self, unit: ModbusUnit, *, variant: Variant | None = None) -> None:
         """Set the device up; pass ``variant`` to skip serial-number detection."""
@@ -230,6 +239,38 @@ class SolaxDevice:
             self._blocks[name].notify()
         return UpdateReport(updated, failed)
 
+    async def async_read_raw(self) -> dict[str, dict[int, int | bool]]:
+        """Every register this device reads, undecoded — for diagnostics.
+
+        The identification reads come along: a poll never asks for them again,
+        and on a device that came out unrecognised they are the whole report.
+        That also makes this usable before setup, where it returns only those.
+        A block the device refuses raises, since there the error is the point.
+        """
+        raw = await self._read_identity()
+        for block in self._blocks.values():
+            for space, values in (await block.async_read_raw()).items():
+                raw.setdefault(space, {}).update(values)
+        return {space: dict(sorted(values.items())) for space, values in raw.items()}
+
+    async def _read_identity(self) -> dict[str, dict[int, int | bool]]:
+        """The identification reads, skipping the addresses the device refuses.
+
+        A device answers at one of the candidate serial addresses and refuses
+        the rest, so unlike in a block read a refusal here is ordinary.
+        """
+        raw: dict[str, dict[int, int | bool]] = {}
+        for space, address, count in self.identity_reads:
+            try:
+                if space == "input":
+                    words = await self._unit.read_input_registers(address, count)
+                else:
+                    words = await self._unit.read_holding_registers(address, count)
+            except ABSENT_ERRORS:
+                continue
+            raw.setdefault(space, {}).update(enumerate(words, address))
+        return raw
+
     @property
     def values(self) -> dict[str, Any]:
         """Every decoded value, by register key."""
@@ -334,7 +375,7 @@ def _by_key(registers: Sequence[Register], what: str) -> dict[str, Register]:
 
 
 async def read_serial(
-    unit: ModbusUnit, address: int, count: int = 7, *, space: RegisterSpace = "holding"
+    unit: ModbusUnit, address: int, count: int = SERIAL_WORDS, *, space: RegisterSpace = "holding"
 ) -> str:
     """Read an ASCII serial number, returning "" if the device does not serve it.
 
