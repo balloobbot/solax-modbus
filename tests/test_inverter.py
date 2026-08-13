@@ -231,7 +231,7 @@ async def test_holding_and_input_are_never_merged(
 async def test_a_block_that_the_device_refuses_leaves_the_others(
     gen4_x3: SolaxInverter, mock_modbus_unit: MockModbusUnit
 ) -> None:
-    """Each block is its own component, so one refusal does not lose the rest."""
+    """Each block is its own component, and the poll itself contains a refusal."""
     from modbus_connection import IllegalDataAddressError
 
     unit = mock_modbus_unit
@@ -239,12 +239,9 @@ async def test_a_block_that_the_device_refuses_leaves_the_others(
     await gen4_x3.async_setup()
     unit.fail_read(0x102, IllegalDataAddressError(), register_type="holding")
 
-    for block in gen4_x3.blocks:
-        try:
-            await block.async_update()
-        except IllegalDataAddressError:
-            pass
+    report = await gen4_x3.async_update()
 
+    assert set(report.failed) == {"holding:0x0102"}
     assert gen4_x3["battery_capacity"] == 87
 
 

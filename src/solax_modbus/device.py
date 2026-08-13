@@ -8,7 +8,13 @@ from dataclasses import dataclass
 from datetime import time
 from typing import TYPE_CHECKING, Any, ClassVar
 
-from modbus_connection import IllegalDataAddressError, IllegalFunctionError, WordOrder
+from modbus_connection import (
+    IllegalDataAddressError,
+    IllegalFunctionError,
+    ModbusConnectionError,
+    ModbusError,
+    WordOrder,
+)
 from modbus_connection.decode import decode_string
 from modbus_connection.model import ManualComponent, RegisterSpace
 
@@ -36,6 +42,25 @@ never settle an optional read as permanently absent.
 
 class UnknownDeviceError(Exception):
     """The device's serial number matches no known SolaX variant."""
+
+
+@dataclass(frozen=True)
+class UpdateReport:
+    """What one poll refreshed, by block name.
+
+    A block is named ``<space>:0x<start>``. A failed block kept its previous
+    values and did not notify; the error that failed it rides along. A dead link
+    is never in here — the update raises ``ModbusConnectionError`` instead of
+    reporting partial silence.
+    """
+
+    updated: set[str]
+    failed: dict[str, ModbusError]
+
+    @property
+    def complete(self) -> bool:
+        """Whether every block refreshed."""
+        return not self.failed
 
 
 @dataclass(frozen=True, slots=True)
@@ -97,7 +122,7 @@ class SolaxDevice:
         self._unit = unit
         self._variant: Variant | None = None
         self._selected: tuple[Register, ...] = ()
-        self._blocks: list[ManualComponent] = []
+        self._blocks: dict[str, ManualComponent] = {}
         self._write_targets: dict[str, Register] = {}
         self._writer: ManualComponent | None = None
         if variant is not None:
@@ -143,10 +168,14 @@ class SolaxDevice:
             writer.add(key, build_field(register, word_order=self.word_order), space=register.space)
         self._writer = writer
 
-    def _build_blocks(self, reads: Sequence[Register]) -> list[ManualComponent]:
-        """Build one component per read block, so a refused block is contained."""
+    def _build_blocks(self, reads: Sequence[Register]) -> dict[str, ManualComponent]:
+        """Build one component per read block, so a refused block is contained.
+
+        Blocks are keyed by space and start address, which is what the poll
+        reports a failure under. Two blocks in a space never share a start.
+        """
         by_key = _by_key(reads, "readable")
-        components: list[ManualComponent] = []
+        components: dict[str, ManualComponent] = {}
         for block in plan_blocks(list(by_key.values()), block_size=self.block_size):
             ranges = ((block.start, block.end - 1),)
             component = ManualComponent(
@@ -165,34 +194,52 @@ class SolaxDevice:
                     build_field(register, word_order=self.word_order),
                     space=register.space,
                 )
-            components.append(component)
+            components[f"{block.space}:0x{block.start:04x}"] = component
         return components
 
     # -- reading -------------------------------------------------------------
 
     @property
-    def blocks(self) -> Sequence[ManualComponent]:
-        """The per-block components, refreshable on their own."""
+    def blocks(self) -> Mapping[str, ManualComponent]:
+        """The per-block components, by the name a poll reports them under."""
         return self._blocks
 
-    async def async_update(self) -> Mapping[str, Any]:
-        """Refresh every readable register; the first call sets the device up."""
+    async def async_update(self) -> UpdateReport:
+        """Refresh every readable block; the first call sets the device up.
+
+        Blocks are read one at a time, the way the integration reads them: a
+        block the device refuses or answers too slowly keeps its previous values
+        while the rest still refresh. Listeners fire only once every block has
+        been tried, and only for the blocks that refreshed. A failure of the link
+        itself raises ``ModbusConnectionError`` rather than reporting.
+        """
         if self._variant is None:
             await self.async_setup()
-        for block in self._blocks:
-            await block.async_update()
-        return self.values
+        updated: set[str] = set()
+        failed: dict[str, ModbusError] = {}
+        for name, block in self._blocks.items():
+            try:
+                await block.async_update(notify=False)
+            except ModbusConnectionError:
+                raise
+            except ModbusError as err:
+                failed[name] = err
+            else:
+                updated.add(name)
+        for name in updated:
+            self._blocks[name].notify()
+        return UpdateReport(updated, failed)
 
     @property
     def values(self) -> dict[str, Any]:
         """Every decoded value, by register key."""
         values: dict[str, Any] = {}
-        for block in self._blocks:
+        for block in self._blocks.values():
             values.update(block.values)
         return values
 
     def __getitem__(self, key: str) -> Any:
-        for block in self._blocks:
+        for block in self._blocks.values():
             if key in block.values:
                 return block.values[key]
         raise KeyError(key)
@@ -208,7 +255,7 @@ class SolaxDevice:
         return iter(self.values)
 
     def __contains__(self, key: str) -> bool:
-        return any(key in block.values for block in self._blocks)
+        return any(key in block.values for block in self._blocks.values())
 
     @property
     def declared(self) -> tuple[Register, ...]:

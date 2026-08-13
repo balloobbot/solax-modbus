@@ -2,7 +2,7 @@
 
 from .a1j1 import A1J1Type, SolaxA1J1
 from .catalog import Access, DataType, Register, Variant
-from .device import Block, SolaxDevice, UnknownDeviceError
+from .device import Block, SolaxDevice, UnknownDeviceError, UpdateReport
 from .ev_charger import ChargerType, SolaxEvCharger
 from .inverter import InverterType, SolaxInverter
 from .lv import LvType, SolaxLv
@@ -25,5 +25,6 @@ __all__ = [
     "SolaxLv",
     "SolaxMegaForth",
     "UnknownDeviceError",
+    "UpdateReport",
     "Variant",
 ]

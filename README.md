@@ -67,6 +67,26 @@ register groups the integration only reads when you ask for them: `EPS`
 
 Pass `variant=` to skip serial-number detection when you already know the device.
 
+### Partial updates
+
+A poll reads each block independently, the way the integration reads them: one
+slow or refused block does not take the rest of the poll with it.
+`async_update()` returns an `UpdateReport` — a failed block keeps its previous
+values, does not notify its listeners, and is listed by name (`space:0xstart`)
+with the error that failed it, while every other block refreshes and notifies
+once the whole poll has been tried. Only a dead link (`ModbusConnectionError`)
+raises:
+
+```python
+report = await inverter.async_update()
+for name, error in report.failed.items():
+    print(f"block {name} kept its previous values: {error}")
+```
+
+Identification is the exception: without a serial number there is no read plan,
+so a failed setup raises and leaves the device un-set-up, and the next
+`async_update()` identifies it again.
+
 ## How the model works
 
 A SolaX device is not one register layout. The same key sits at a different
@@ -85,8 +105,8 @@ Instead the library carries the whole **catalog** of declarations, each with the
   narrow it further, so a variant never ends up with two declarations for one key;
 - the survivors are grouped into the read blocks the integration uses (a fresh
   block at every `newblock` marker, and at every `block_size` registers), each its
-  own `ManualComponent` — so a block the device refuses does not take the rest of
-  the poll with it.
+  own `ManualComponent` polled on its own — so a block the device refuses does not
+  take the rest of the poll with it, as described above.
 
 Values come out by key: `inverter["battery_capacity"]`, `inverter.values`,
 `inverter.get(key)`. `inverter.declared` is the list of `Register` declarations
