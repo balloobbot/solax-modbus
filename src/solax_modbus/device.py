@@ -13,6 +13,7 @@ from modbus_connection import (
     IllegalFunctionError,
     ModbusConnectionError,
     ModbusError,
+    ModbusTimeoutError,
     WordOrder,
 )
 from modbus_connection.decode import decode_string
@@ -57,7 +58,8 @@ class UpdateReport:
     A block is named ``<space>:0x<start>``. A failed block kept its previous
     values and did not notify; the error that failed it rides along. A dead link
     is never in here — the update raises ``ModbusConnectionError`` instead of
-    reporting partial silence.
+    reporting partial silence, and likewise ``ModbusTimeoutError`` when the
+    device answered nothing at all.
     """
 
     updated: set[str]
@@ -220,7 +222,9 @@ class SolaxDevice:
         block the device refuses or answers too slowly keeps its previous values
         while the rest still refresh. Listeners fire only once every block has
         been tried, and only for the blocks that refreshed. A failure of the link
-        itself raises ``ModbusConnectionError`` rather than reporting.
+        itself raises ``ModbusConnectionError`` rather than reporting, and a
+        timeout on the first block raises too: nothing answered, so walking the
+        rest would only pay a timeout each.
         """
         if self._variant is None:
             await self.async_setup()
@@ -231,6 +235,10 @@ class SolaxDevice:
                 await block.async_update(notify=False)
             except ModbusConnectionError:
                 raise
+            except ModbusTimeoutError as err:
+                if not updated and not failed:
+                    raise  # the first block timed out: assume the rest do too
+                failed[name] = err
             except ModbusError as err:
                 failed[name] = err
             else:

@@ -74,8 +74,11 @@ slow or refused block does not take the rest of the poll with it.
 `async_update()` returns an `UpdateReport` — a failed block keeps its previous
 values, does not notify its listeners, and is listed by name (`space:0xstart`)
 with the error that failed it, while every other block refreshes and notifies
-once the whole poll has been tried. Only a dead link (`ModbusConnectionError`)
-raises:
+once the whole poll has been tried. A dead link (`ModbusConnectionError`)
+raises, and so does a timeout on the very first block: nothing answered at all,
+so the device is asleep or unreachable and walking the rest would only pay a
+timeout each. Once any block has answered — refreshed *or* refused — a later
+timeout is contained like any other failure:
 
 ```python
 report = await inverter.async_update()

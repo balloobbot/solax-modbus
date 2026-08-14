@@ -4,6 +4,9 @@ The integration reads its blocks independently and tolerates a failure
 (``auto_block_ignore_readerror=True``): the failing block's sensors keep their
 last values while everything else refreshes. The library mirrors that at block
 granularity, which is the unit these devices are actually read in.
+
+The exception is a device that has answered nothing at all: there a timeout
+raises rather than being contained, so one silent poll costs one timeout.
 """
 
 from __future__ import annotations
@@ -25,6 +28,8 @@ from .conftest import GEN4_X3_SERIAL, seed_serial
 # battery_capacity at input 0x1c, export_control_user_limit at holding 0xb6.
 MEASUREMENT_BLOCK = "input:0x0000"
 SETTINGS_BLOCK = "holding:0x007d"
+# Holding comes before input, so neither of those leads the poll.
+FIRST_BLOCK = "holding:0x0007"
 
 
 async def test_a_failed_block_leaves_the_rest_fresh(
@@ -71,6 +76,36 @@ async def test_a_dead_link_raises_instead_of_reporting(
     mock_modbus_unit.fail_requests(ModbusConnectionError("link down"))
     with pytest.raises(ModbusConnectionError):
         await gen4_x3.async_update()
+
+
+async def test_a_silent_device_raises_after_one_timeout_not_six(
+    gen4_x3: SolaxInverter, mock_modbus_unit: MockModbusUnit
+) -> None:
+    """An inverter asleep behind a bridge that keeps the socket open.
+
+    Nothing answered, so the remaining blocks would only pay a timeout each.
+    """
+    await gen4_x3.async_update()
+    assert next(iter(gen4_x3.blocks)) == FIRST_BLOCK
+    mock_modbus_unit.fail_requests(ModbusTimeoutError("asleep"))
+    mock_modbus_unit.read_events.clear()
+
+    with pytest.raises(ModbusTimeoutError):
+        await gen4_x3.async_update()
+    assert len(mock_modbus_unit.read_events) == 1
+
+
+async def test_a_refused_first_block_still_contains_a_later_timeout(
+    gen4_x3: SolaxInverter, mock_modbus_unit: MockModbusUnit
+) -> None:
+    """A refusal is an answer: the device is there, so the poll goes on."""
+    await gen4_x3.async_update()
+    mock_modbus_unit.fail_read(0x7, IllegalDataAddressError())
+    mock_modbus_unit.fail_read(0x0, ModbusTimeoutError("slow"), register_type="input")
+    report = await gen4_x3.async_update()
+
+    assert set(report.failed) == {FIRST_BLOCK, MEASUREMENT_BLOCK}
+    assert SETTINGS_BLOCK in report.updated
 
 
 async def test_every_block_refreshes_on_a_healthy_device(
