@@ -7,6 +7,8 @@ drops exactly what a report about a misidentified device needs.
 
 from __future__ import annotations
 
+from functools import partial
+
 import pytest
 from modbus_connection import IllegalDataAddressError
 from modbus_connection.mock import MockModbusUnit
@@ -71,6 +73,19 @@ async def test_a_charger_dumps_the_input_registers_it_identifies_from(
     raw = await charger.async_read_raw()
     assert _words(0x600) <= set(raw["holding"])
     assert {0x23, 0x25} <= set(raw["input"])
+
+
+async def test_the_dump_does_not_notify(gen4_x3: SolaxInverter) -> None:
+    # A download refreshes the blocks, but must not look like a poll to whoever
+    # is listening — the fields are current either way.
+    await gen4_x3.async_update()
+    fired: list[str] = []
+    for name, block in gen4_x3.blocks.items():
+        block.add_update_listener(partial(fired.append, name))
+
+    await gen4_x3.async_read_raw()
+    assert not fired
+    assert gen4_x3["battery_capacity"] is not None
 
 
 @pytest.mark.parametrize("space", ["holding", "input"])

@@ -246,10 +246,12 @@ class SolaxDevice:
         and on a device that came out unrecognised they are the whole report.
         That also makes this usable before setup, where it returns only those.
         A block the device refuses raises, since there the error is the point.
+
+        The blocks refresh but do not notify: a download is not a poll.
         """
         raw = await self._read_identity()
         for block in self._blocks.values():
-            for space, values in (await block.async_read_raw()).items():
+            for space, values in (await block.async_read_raw(notify=False)).items():
                 raw.setdefault(space, {}).update(values)
         return {space: dict(sorted(values.items())) for space, values in raw.items()}
 
