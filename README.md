@@ -103,6 +103,21 @@ raw = await inverter.async_read_raw()
 print(raw["holding"][0x82])  # the protocol version it reported
 ```
 
+## Checking a real device
+
+`script/query.py` reads one device once and prints everything it has, which is
+the quickest way to see whether one is wired and addressed correctly:
+
+```bash
+uv run script/query.py /dev/ttyUSB0 --transport serial --unit 1
+uv run script/query.py 192.168.1.50 --transport tcp --unit 1 --framer rtu --family lv
+```
+
+Nothing identifies a device across families, so `--family` picks one
+(`inverter`, `ev-charger`, `a1j1`, `lv`, `mega-forth`); the variant within it is
+detected. Values are grouped by the block they were read from, and the read count
+follows.
+
 ## How the model works
 
 A SolaX device is not one register layout. The same key sits at a different
