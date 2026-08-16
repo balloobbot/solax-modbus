@@ -90,22 +90,6 @@ Identification is the exception: without a serial number there is no read plan,
 so a failed setup raises and leaves the device un-set-up, and the next
 `async_update()` identifies it again.
 
-### Why measurements and settings are not polled apart
-
-There is one `async_update()`, deliberately. Which registers are settings is
-derivable — a key that also has an `Access.WRITE` declaration, which
-`inverter.writable` already lists — but the **block** is the unit of I/O and of
-failure containment, and SolaX interleaves the two across the same blocks. A
-Gen4 X3 hybrid selects 62 writable keys and 148 read-only ones, and not one of
-its six blocks is settings-only: `holding:0x7d` and `holding:0x102` each carry
-both.
-
-Splitting the poll would mean re-planning blocks per half, at boundaries the
-integration never asks for — and it buys nothing. The measurements alone would
-still cost 6 reads of 444 registers against the full poll's 6 of 475, while a
-settings poll would add 3 blocks and 171 registers, 140 of which the
-measurements just read anyway.
-
 ### Diagnostics
 
 `async_read_raw()` reads the device fresh and returns every register undecoded,
