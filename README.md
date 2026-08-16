@@ -110,7 +110,7 @@ the quickest way to see whether one is wired and addressed correctly:
 
 ```bash
 uv run script/query.py /dev/ttyUSB0 --transport serial --unit 1
-uv run script/query.py 192.168.1.50 --transport tcp --unit 1 --framer rtu --family lv
+uv run script/query.py 192.168.1.50 --unit 1 --framer rtu --family lv
 ```
 
 Nothing identifies a device across families, so `--family` picks one

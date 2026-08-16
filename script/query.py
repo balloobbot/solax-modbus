@@ -36,7 +36,7 @@ from solax_modbus import (
 
 # The device is RS-485 RTU; over TCP it is reached through a gateway, which
 # presents it either transparently (rtu) or as native Modbus TCP (socket).
-CONNECTIONS = (("serial", "rtu"), ("tcp", "rtu"), ("tcp", "socket"))
+CONNECTIONS = (("tcp", "rtu"), ("tcp", "socket"), ("serial", "rtu"))
 
 # Nothing identifies a device across families, so the family is a choice.
 FAMILIES: dict[str, type[SolaxDevice]] = {
